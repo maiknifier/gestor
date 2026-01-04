@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Skandia Wealth Auditor Pro</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script src="https://unpkg.com/react@18.2.0/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18.2.0/umd/react-dom.production.min.js"></script>
+    <!-- PropTypes (Requerido por Recharts UMD) -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    <!-- Babel para JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Recharts -->
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+    <!-- Lucide Icons Core -->
+    <script src="https://unpkg.com/lucide@latest/dist/umd/lucide.js"></script>
+    <!-- PDF Libraries -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@100;300;400;700;900&display=swap');
+        body { font-family: 'Inter', sans-serif; background-color: #020408; color: #f1f5f9; }
+        input[type="range"] { accent-color: #10b981; }
+        .recharts-cartesian-grid-horizontal line { stroke: #ffffff05; }
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #020408; }
+        ::-webkit-scrollbar-thumb { background: #1e293b; border-radius: 10px; }
+        .input-dark { background-color: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05); }
+        .input-dark:focus { border-color: rgba(16, 185, 129, 0.4); outline: none; }
+    </style>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useMemo, useEffect } = React;
+        const { 
+            ResponsiveContainer, AreaChart, Area, XAxis, YAxis, 
+            CartesianGrid, Tooltip, Legend, PieChart, Pie, Cell 
+        } = Recharts;
+        
+        // Helper para inyectar iconos de Lucide como SVGs
+        const Icon = ({ name, size = 24, className = "" }) => {
+            useEffect(() => {
+                if (window.lucide) {
+                    window.lucide.createIcons();
+                }
+            }, [name]);
+            return <i data-lucide={name} style={{ width: size, height: size }} className={className}></i>;
+        };
+
+        const App = () => {
+            const [isGenerating, setIsGenerating] = useState(false);
+
+            // --- ESTADOS ---
+            const [nombre, setNombre] = useState("");
+            const [email, setEmail] = useState("");
+            const [edad, setEdad] = useState(35);
+            const [ingresoMensual, setIngresoMensual] = useState(0);
+            const [tieneDependientes, setTieneDependientes] = useState(false);
+            const [fijos, setFijos] = useState({ vivienda: 0, luz: 0, telecom: 0, seguros: 0, otros: 0 });
+            const [variables, setVariables] = useState({ alimentacion: 0, transporte: 0, entretenimiento: 0, otros: 0 });
+            const [hormiga, setHormiga] = useState({ antojos: 0, suscripciones: 0, impulsos: 0, otros: 0 });
+            const [estacionales, setEstacionales] = useState({ diciembre: 0, vacaciones: 0, otros: 0 });
+            const [pagoDeudasMensual, setPagoDeudasMensual] = useState(0);
+            const [vidaActual, setVidaActual] = useState(0);
+            const [invalidezActual, setInvalidezActual] = useState(0);
+            const [catActual, setCatActual] = useState(0);
+            const [emergenciaActual, setEmergenciaActual] = useState(0);
+            const [tasaRendimiento, setTasaRendimiento] = useState(10);
+            const [porcentajeIngresoPlan, setPorcentajeIngresoPlan] = useState(10); 
+            const [plazoPlan, setPlazoPlan] = useState(10);
+            const [edadRetiro, setEdadRetiro] = useState(65);
+            const [reinvertirFiscal, setReinvertirFiscal] = useState(true);
+            const [emergenciaExtraActivo, setEmergenciaExtraActivo] = useState(false);
+            const [emergenciaExtraMonto, setEmergenciaExtraMonto] = useState(500);
+            const [emergenciaExtraMeses, setEmergenciaExtraMeses] = useState(12);
+
+            // --- CÁLCULOS ---
+            const totalFijos = useMemo(() => Object.values(fijos).reduce((a, b) => a + (Number(b) || 0), 0), [fijos]);
+            const totalVariables = useMemo(() => Object.values(variables).reduce((a, b) => a + (Number(b) || 0), 0), [variables]);
+            const totalHormiga = useMemo(() => Object.values(hormiga).reduce((a, b) => a + (Number(b) || 0), 0), [hormiga]);
+            const totalEstacionales = useMemo(() => Object.values(estacionales).reduce((a, b) => a + (Number(b) || 0), 0) / 12, [estacionales]);
+            const gastosTotales = useMemo(() => totalFijos + totalVariables + totalHormiga + totalEstacionales + (Number(pagoDeudasMensual) || 0), [totalFijos, totalVariables, totalHormiga, totalEstacionales, pagoDeudasMensual]);
+            const excedenteMensual = useMemo(() => Math.max(0, (Number(ingresoMensual) || 0) - gastosTotales), [ingresoMensual, gastosTotales]);
+            const inversionMensualInicial = useMemo(() => Math.max(1500, (Number(ingresoMensual) || 0) * (porcentajeIngresoPlan / 100)), [ingresoMensual, porcentajeIngresoPlan]);
+
+            const financialData = useMemo(() => {
+                const startAge = Number(edad) || 35;
+                const endAge = Number(edadRetiro) || 65;
+                const tasaM = Math.pow(1 + (tasaRendimiento / 100), 1 / 12) - 1;
+                const mTotal = (endAge - startAge) * 12;
+                const mAportacion = (Number(plazoPlan) || 10) * 12;
+                let bP = 0, b13 = 0, bF = 0, bB1 = 0;
+                let nP = 0, n13 = 0, nF = 0, nB1 = 0;
+                let proyeccion = [];
+
+                if (mTotal <= 0) return { proyeccion: [], totalFinal: 0, pNominal: 0, pReal: 0, sA: 0, nP, n13, nF, nB1, bP, b13, bF, bB1 };
+
+                for (let mes = 1; mes <= mTotal; mes++) {
+                    const year = Math.ceil(mes / 12);
+                    const r = 1 + tasaM;
+                    bP *= r; b13 *= r; bF *= r; bB1 *= r;
+                    let inversionActual = inversionMensualInicial * Math.pow(1.04, year - 1);
+                    if (mes <= mAportacion) {
+                        bP += inversionActual; nP += inversionActual;
+                        if (mes % 12 === 0) {
+                            if (year >= 10) { b13 += inversionActual; n13 += inversionActual; }
+                            const dev = (year >= 10 ? inversionActual * 13 : inversionActual * 12) * 0.20;
+                            nF += dev; if (reinvertirFiscal) bF += dev;
+                        }
+                    }
+                    if (mes > mAportacion && mes % 12 === 0) {
+                        const bonoAnual = (bP + b13 + bF + bB1) * 0.01;
+                        bB1 += bonoAnual; nB1 += bonoAnual;
+                    }
+                    if (mes % 12 === 0) proyeccion.push({ age: startAge + year, total: Math.round(bP + b13 + bF + bB1) });
+                }
+                const totalFinal = bP + b13 + bF + bB1;
+                return { proyeccion, totalFinal, pNominal: totalFinal * 0.0056, pReal: (totalFinal * 0.0056) / 3, sA: Math.min(2000000, (inversionMensualInicial / 1500) * 500000), nP, n13, nF, nB1, bP, b13, bF, bB1 };
+            }, [edad, edadRetiro, inversionMensualInicial, tasaRendimiento, plazoPlan, reinvertirFiscal]);
+
+            const multiplicadorPatrimonial = useMemo(() => {
+                return financialData.nP > 0 ? (financialData.totalFinal / financialData.nP) : 0;
+            }, [financialData]);
+
+            const capitalHormigaPerdido = useMemo(() => {
+                const mTotal = (Number(edadRetiro) - Number(edad)) * 12;
+                if (mTotal <= 0) return 0;
+                const tasaM = Math.pow(1 + (tasaRendimiento / 100), 1 / 12) - 1;
+                let acum = 0;
+                for(let i=0; i < mTotal; i++) acum = (acum + totalHormiga) * (1 + tasaM);
+                return acum;
+            }, [totalHormiga, tasaRendimiento, edadRetiro, edad]);
+
+            const totalEmergenciaExtra = useMemo(() => {
+                if (!emergenciaExtraActivo) return 0;
+                const tasaM = Math.pow(1.06, 1/12) - 1;
+                let acum = 0;
+                for(let i=0; i<emergenciaExtraMeses; i++) acum = (acum + Number(emergenciaExtraMonto)) * (1 + tasaM);
+                return acum;
+            }, [emergenciaExtraActivo, emergenciaExtraMonto, emergenciaExtraMeses]);
+
+            const ideales = useMemo(() => ({ 
+                vida: (Number(ingresoMensual) || 0) * 12 * (tieneDependientes ? 10 : 7), 
+                cat: 2500000, 
+                emergencia: (Number(ingresoMensual) || 0) * 6 
+            }), [ingresoMensual, tieneDependientes]);
+
+            const gaps = useMemo(() => ({
+                vida: { ideal: ideales.vida, logrado: (Number(vidaActual) || 0) + financialData.sA },
+                cat: { ideal: ideales.cat, logrado: Number(catActual) || 0 },
+                emergencia: { ideal: ideales.emergencia, logrado: (Number(emergenciaActual) || 0) + totalEmergenciaExtra }
+            }), [ideales, vidaActual, financialData, catActual, emergenciaActual, totalEmergenciaExtra]);
+            
+            const formatMXN = (v) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v || 0);
+
+            const handleExportPDF = async () => {
+                if (isGenerating) return;
+                setIsGenerating(true);
+                try {
+                    const reportElement = document.getElementById('report-area');
+                    const canvas = await html2canvas(reportElement, { 
+                        scale: 1.5, 
+                        useCORS: true, 
+                        backgroundColor: '#020408',
+                        logging: false
+                    });
+                    const imgData = canvas.toDataURL('image/jpeg', 0.85);
+                    const pdfWidth = 210;
+                    const pdfHeight = (canvas.height * pdfWidth) / canvas.width;
+                    const pdf = new jspdf.jsPDF('p', 'mm', [pdfWidth, pdfHeight]);
+                    pdf.addImage(imgData, 'JPEG', 0, 0, pdfWidth, pdfHeight);
+                    pdf.save(`Propuesta_Skandia_${nombre || 'Wealth'}.pdf`);
+                } catch (e) { 
+                    console.error("PDF Export Error:", e);
+                } finally { 
+                    setIsGenerating(false); 
+                }
+            };
+
+            const pieData = useMemo(() => [
+                { name: 'Fijos', value: totalFijos, color: '#3b82f6' },
+                { name: 'Variables', value: totalVariables, color: '#10b981' },
+                { name: 'Hormiga', value: totalHormiga, color: '#f59e0b' },
+                { name: 'Estacionales', value: totalEstacionales, color: '#8b5cf6' },
+                { name: 'Deudas', value: Number(pagoDeudasMensual) || 0, color: '#ef4444' }
+            ].filter(d => d.value > 0), [totalFijos, totalVariables, totalHormiga, totalEstacionales, pagoDeudasMensual]);
+
+            return (
+                <div className="min-h-screen p-4 lg:p-10 overflow-x-hidden">
+                    <div className="max-w-7xl mx-auto" id="report-area">
+                        {/* HEADER */}
+                        <header className="flex flex-col lg:flex-row justify-between items-center mb-12 gap-8 border-b border-white/5 pb-10">
+                            <div className="flex items-center gap-6">
+                                <div className="p-6 bg-emerald-500/10 rounded-[2.5rem] border border-emerald-500/20 shadow-xl">
+                                    <Icon name="brain-circuit" size={56} className="text-emerald-400" />
+                                </div>
+                                <div>
+                                    <h1 className="text-4xl lg:text-6xl font-black tracking-tighter uppercase leading-none">Wealth <span className="text-emerald-500 font-thin italic">Auditor Pro</span></h1>
+                                    <p className="text-[11px] text-emerald-400 font-black uppercase tracking-[0.5em] mt-3 italic">Indexación CRECE Skandia 4% Activa</p>
+                                </div>
+                            </div>
+                            <div className="flex flex-col md:flex-row items-center gap-6">
+                                <div className="bg-slate-900/40 p-6 rounded-[2rem] border border-white/10 text-center min-w-[200px] shadow-lg">
+                                    <p className="text-[10px] text-slate-500 font-black uppercase mb-1 tracking-widest text-center">Tasa de Sustitución Real</p>
+                                    <p className="text-5xl font-black text-emerald-400">
+                                        {ingresoMensual > 0 ? ((financialData.pReal / ingresoMensual) * 100).toFixed(1) : "0.0"}%
+                                    </p>
+                                </div>
+                                <button 
+                                    onClick={handleExportPDF} 
+                                    disabled={isGenerating} 
+                                    className="flex items-center gap-3 bg-white text-black px-8 py-5 rounded-[2rem] font-black uppercase text-xs tracking-widest hover:bg-emerald-400 transition-all disabled:opacity-50 shadow-xl"
+                                >
+                                    {isGenerating ? <Icon name="loader-2" size={18} className="animate-spin" /> : <Icon name="file-text" size={18} />}
+                                    {isGenerating ? "Generando..." : "Descargar Propuesta"}
+                                </button>
+                            </div>
+                        </header>
+
+                        {/* IDENTIFICACIÓN */}
+                        <section className="bg-emerald-500/5 border border-emerald-500/20 p-10 rounded-[3rem] mb-12 shadow-2xl relative overflow-hidden">
+                            <h3 className="text-sm font-black text-emerald-400 uppercase tracking-[0.4em] flex items-center gap-3 mb-8">
+                                <Icon name="user" size={20}/> Perfil del Cliente
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-8">
+                                <InputComp label="Nombre" value={nombre} setter={setNombre} icon={<Icon name="user" size={18}/>} type="text" />
+                                <InputComp label="Email" value={email} setter={setEmail} icon={<Icon name="mail" size={18}/>} type="email" />
+                                <InputComp label="Edad" value={edad} setter={setEdad} icon={<Icon name="calendar" size={18}/>} type="number" />
+                                <InputComp label="Ingreso Neto" value={ingresoMensual} setter={setIngresoMensual} icon={<Icon name="coins" size={18}/>} type="number" currency />
+                            </div>
+                            <div className="mt-8 flex items-center gap-4 bg-slate-950/40 p-4 rounded-2xl border border-white/5 w-fit shadow-inner">
+                                <span className="text-[11px] font-black text-slate-500 uppercase tracking-widest">Dependientes Económicos</span>
+                                <input type="checkbox" checked={tieneDependientes} onChange={() => setTieneDependientes(!tieneDependientes)} className="w-5 h-5 accent-emerald-500 cursor-pointer" />
+                            </div>
+                        </section>
+
+                        {/* FLUJO */}
+                        <section className="bg-slate-900/40 border border-white/10 p-10 rounded-[3.5rem] mb-12 shadow-xl">
+                            <h3 className="text-xs font-black text-emerald-400 uppercase tracking-[0.3em] mb-12 flex items-center gap-3">
+                                <Icon name="receipt" size={18}/> Auditoría de Flujo Mensual
+                            </h3>
+                            <div className="grid grid-cols-1 md:grid-cols-4 gap-8 text-center">
+                                <div className="space-y-4">
+                                    <h4 className="text-[10px] font-black text-blue-400 uppercase border-b border-blue-500/20 pb-2 text-center">Gastos Fijos</h4>
+                                    <MiniIn label="Vivienda" v={fijos.vivienda} s={v=>setFijos({...fijos, vivienda: v})} />
+                                    <MiniIn label="Servicios" v={fijos.luz} s={v=>setFijos({...fijos, luz: v})} />
+                                    <MiniIn label="Otros" v={fijos.otros} s={v=>setFijos({...fijos, otros: v})} />
+                                </div>
+                                <div className="space-y-4">
+                                    <h4 className="text-[10px] font-black text-emerald-400 uppercase border-b border-emerald-500/20 pb-2 text-center">Variables</h4>
+                                    <MiniIn label="Alimentación" v={variables.alimentacion} s={v=>setVariables({...variables, alimentacion: v})} />
+                                    <MiniIn label="Transporte" v={variables.transporte} s={v=>setVariables({...variables, transporte: v})} />
+                                    <MiniIn label="Otros" v={variables.otros} s={v=>setVariables({...variables, otros: v})} />
+                                </div>
+                                <div className="space-y-4">
+                                    <h4 className="text-[10px] font-black text-amber-400 uppercase border-b border-amber-500/20 pb-2 text-center">Fuga Hormiga</h4>
+                                    <MiniIn label="Antojos" v={hormiga.antojos} s={v=>setHormiga({...hormiga, antojos: v})} />
+                                    <MiniIn label="Suscripciones" v={hormiga.suscripciones} s={v=>setHormiga({...hormiga, suscripciones: v})} />
+                                    <MiniIn label="Otros" v={hormiga.otros} s={v=>setHormiga({...hormiga, otros: v})} />
+                                </div>
+                                <div className="space-y-4">
+                                    <h4 className="text-[10px] font-black text-purple-400 uppercase border-b border-purple-500/20 pb-2 text-center">Deudas</h4>
+                                    <MiniIn label="Abonos" v={pagoDeudasMensual} s={setPagoDeudasMensual} highlight negative />
+                                </div>
+                            </div>
+                            <div className="mt-12 p-12 bg-emerald-500/5 rounded-[3.5rem] border border-emerald-500/20 flex flex-col md:flex-row items-center gap-14 shadow-inner">
+                                <div className="text-center md:text-left space-y-6">
+                                    <div>
+                                        <p className="text-[10px] font-black text-amber-500 uppercase mb-1 text-center">Fuga Hormiga</p>
+                                        <p className="text-3xl font-black text-white/70 text-center">{formatMXN(totalHormiga)}</p>
+                                    </div>
+                                    <div>
+                                        <p className="text-[12px] font-black text-emerald-400 uppercase mb-1 text-center">Capacidad Inversión</p>
+                                        <p className="text-6xl font-black text-white text-center">{formatMXN(excedenteMensual)}</p>
+                                    </div>
+                                </div>
+                                <div className="flex-1 w-full space-y-10">
+                                    <div className="space-y-5">
+                                        <div className="flex justify-between text-[12px] font-black text-slate-500 uppercase">
+                                            <span>Inversión Sugerida %</span>
+                                            <span className="text-emerald-400 text-xl font-black">{porcentajeIngresoPlan}%</span>
+                                        </div>
+                                        <input 
+                                            type="range" 
+                                            min="0" 
+                                            max="30" 
+                                            value={porcentajeIngresoPlan} 
+                                            onChange={(e)=>setPorcentajeIngresoPlan(Number(e.target.value))} 
+                                            className="w-full h-3 bg-slate-800 rounded-full appearance-none cursor-pointer" 
+                                        />
+                                    </div>
+                                    <div className="flex justify-between items-center border-t border-white/5 pt-8">
+                                        <p className="text-[12px] text-slate-500 font-black uppercase">Aportación Skandia Inicial</p>
+                                        <p className="text-5xl font-black text-emerald-400 tracking-tighter text-center">{formatMXN(inversionMensualInicial)}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* ESTRATEGIA */}
+                        <section className="bg-slate-900/60 border border-white/10 p-12 rounded-[4rem] mb-12 shadow-xl">
+                            <h3 className="text-2xl font-black italic uppercase text-white mb-10 flex items-center gap-4 text-center md:text-left">
+                                <Icon name="scale" size={28} className="text-blue-400"/> Consola Estratégica
+                            </h3>
+                            <div className="grid grid-cols-1 lg:grid-cols-3 gap-12 text-center md:text-left">
+                                <div className="space-y-6">
+                                    <div className="flex justify-between text-[11px] font-black text-slate-500 uppercase">
+                                        <span>Rendimiento Estimado</span>
+                                        <span className="text-emerald-400 text-xl font-black">{tasaRendimiento}%</span>
+                                    </div>
+                                    <input 
+                                        type="range" 
+                                        min="0" 
+                                        max="15" 
+                                        value={tasaRendimiento} 
+                                        onChange={(e)=>setTasaRendimiento(Number(e.target.value))} 
+                                        className="w-full h-3 bg-slate-800 rounded-full appearance-none cursor-pointer" 
+                                    />
+                                </div>
+                                <div className="grid grid-cols-2 gap-8">
+                                    <div className="p-6 bg-slate-950/40 rounded-3xl border border-white/5 shadow-inner">
+                                        <p className="text-[9px] font-black text-slate-500 uppercase mb-2 text-center">Plazo (Años)</p>
+                                        <input type="number" value={plazoPlan} onChange={(e)=>setPlazoPlan(Number(e.target.value))} className="bg-transparent text-2xl font-black w-full text-center outline-none text-white" />
+                                    </div>
+                                    <div className="p-6 bg-slate-950/40 rounded-3xl border border-white/5 shadow-inner">
+                                        <p className="text-[9px] font-black text-slate-500 uppercase mb-2 text-center">Edad Retiro</p>
+                                        <input type="number" value={edadRetiro} onChange={(e)=>setEdadRetiro(Number(e.target.value))} className="bg-transparent text-2xl font-black w-full text-center outline-none text-white" />
+                                    </div>
+                                </div>
+                                <div className="bg-slate-950/60 p-6 rounded-[2rem] border border-white/5 flex flex-col items-center justify-center gap-4 shadow-lg">
+                                    <p className="text-[10px] font-black text-slate-500 uppercase">Recuperación Fiscal</p>
+                                    <div className="flex bg-slate-900 p-2 rounded-xl shadow-inner">
+                                        <button onClick={()=>setReinvertirFiscal(true)} className={`px-6 py-2 rounded-lg text-[10px] font-black transition-all ${reinvertirFiscal ? 'bg-emerald-500 text-white shadow-md' : 'text-slate-500'}`}>REINVERTIR</button>
+                                        <button onClick={()=>setReinvertirFiscal(false)} className={`px-6 py-2 rounded-lg text-[10px] font-black transition-all ${!reinvertirFiscal ? 'bg-rose-500 text-white shadow-md' : 'text-slate-500'}`}>GASTAR</button>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* RESULTADOS */}
+                        <section className="bg-slate-900/60 border border-white/10 p-12 rounded-[4rem] shadow-2xl mb-12 text-center md:text-left">
+                            <h3 className="text-4xl font-black italic uppercase text-white mb-20 text-center md:text-left">Vulnerabilidad Patrimonial</h3>
+                            <div className="grid grid-cols-1 lg:grid-cols-12 gap-20 items-center">
+                                <div className="lg:col-span-7 space-y-12">
+                                    <Brecha label="Fallecimiento" ideal={gaps.vida.ideal} actual={gaps.vida.logrado} />
+                                    <Brecha label="Enfermedades Graves" ideal={gaps.cat.ideal} actual={gaps.cat.logrado} />
+                                    <Brecha label="Fondo Emergencia" ideal={gaps.emergencia.ideal} actual={gaps.emergencia.logrado} color="emerald" />
+                                </div>
+                                <div className="lg:col-span-5 bg-slate-950 p-12 rounded-[4.5rem] border border-white/10 shadow-2xl text-center space-y-10 relative overflow-hidden group">
+                                    <div className="absolute inset-0 bg-blue-500/5 opacity-0 group-hover:opacity-100 transition-opacity duration-700 pointer-events-none"></div>
+                                    <Icon name="rocket" size={64} className="text-blue-400 mx-auto relative z-10" />
+                                    <div className="space-y-10 relative z-10">
+                                        <div>
+                                            <p className="text-[11px] font-black text-blue-400 uppercase mb-3 tracking-widest text-center">Pensión a Recibir (0.56% Nom.)</p>
+                                            <p className="text-6xl font-black text-white/40 tracking-tighter text-center">{formatMXN(financialData.pNominal)}</p>
+                                        </div>
+                                        <div className="pt-8 border-t border-white/5">
+                                            <p className="text-[12px] font-black text-emerald-400 uppercase mb-3 tracking-widest text-center">Poder Adquisitivo Real</p>
+                                            <p className="text-7xl font-black text-white tracking-tighter drop-shadow-[0_10px_30px_rgba(16,185,129,0.3)] text-center">{formatMXN(financialData.pReal)}</p>
+                                            <p className="text-[9px] text-emerald-600 font-bold italic mt-4 uppercase text-center">Ajuste adquisitivo presente (/ 3)</p>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+
+                        {/* IMPACTO */}
+                        <section className="bg-slate-900/60 border border-white/10 p-12 rounded-[4.5rem] shadow-2xl mb-20 text-center">
+                            <h4 className="text-[13px] font-black text-slate-500 uppercase tracking-[0.6em] mb-12 flex justify-center gap-4 items-center">
+                                <Icon name="scale" size={20} className="text-emerald-500"/> Auditoría de Beneficios Acumulados
+                            </h4>
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-6 text-center">
+                                <ImpactoCard label="Ahorro Nominal" nom={financialData.nP} fut={financialData.bP} c="blue" i={<Icon name="wallet" size={16}/>}/>
+                                <ImpactoCard label="Bono Mes 13" nom={financialData.n13} fut={financialData.b13} c="emerald" i={<Icon name="sparkles" size={16}/>}/>
+                                <ImpactoCard label="Regalo Fiscal" nom={financialData.nF} fut={financialData.bF} c="amber" i={<Icon name="receipt" size={16}/>}/>
+                                <ImpactoCard label="Bono Lealtad" nom={financialData.nB1} fut={financialData.bB1} c="indigo" i={<Icon name="trending-up" size={16}/>}/>
+                                <ImpactoCard label="Fondo Liquid" nom={emergenciaExtraActivo ? (emergenciaExtraMonto * emergenciaExtraMeses) : 0} fut={totalEmergenciaExtra} c="blue" i={<Icon name="zap" size={16}/>}/>
+                            </div>
+                            <div className="mt-16 bg-emerald-500/[0.03] rounded-[4rem] border border-emerald-500/10 p-12 shadow-inner text-center">
+                                <div className="grid grid-cols-1 lg:grid-cols-2 gap-12 items-center">
+                                    <div className="space-y-12 text-center">
+                                        <div className="p-8 bg-amber-500/10 rounded-[3rem] border border-amber-500/20 flex items-center gap-6 shadow-lg">
+                                            <Icon name="ban" size={32} className="text-amber-500 shrink-0" />
+                                            <div className="text-left">
+                                                <p className="text-[10px] font-black text-amber-500 uppercase mb-1 italic">Costo de Oportunidad (Fuga Hormiga)</p>
+                                                <p className="text-xl font-medium text-slate-300 tracking-tighter">Si invirtieras el gasto hormiga, tendrías <span className="text-white font-black">{formatMXN(capitalHormigaPerdido)}</span> adicionales.</p>
+                                            </div>
+                                        </div>
+                                        <div className="text-center">
+                                            <p className="text-[12px] font-black text-emerald-400 uppercase tracking-widest mb-2 text-center">Impacto Total Proyectado</p>
+                                            <p className="text-8xl font-black text-white tracking-tighter drop-shadow-2xl text-center">{formatMXN(financialData.totalFinal + totalEmergenciaExtra)}</p>
+                                        </div>
+                                    </div>
+                                    <div className="text-center p-12 bg-slate-950/80 rounded-[4rem] border border-white/5 shadow-2xl relative overflow-hidden group">
+                                        <Icon name="trending-up" size={80} className="text-blue-500 mb-8 mx-auto relative z-10" />
+                                        <p className="text-[14px] font-black text-slate-500 uppercase mb-4 tracking-widest text-center relative z-10">Multiplicador Patrimonial</p>
+                                        <p className="text-[11rem] font-black text-white leading-none tracking-tighter text-center relative z-10">x{multiplicadorPatrimonial.toFixed(1)}</p>
+                                    </div>
+                                </div>
+                            </div>
+                        </section>
+                    </div>
+                </div>
+            );
+        };
+
+        const InputComp = ({ label, value, setter, icon, type, currency }) => (
+            <div className="space-y-3 group text-center md:text-left">
+                <label className="text-[11px] font-black text-slate-500 uppercase tracking-widest pl-3 flex items-center justify-center md:justify-start gap-2">
+                    {icon} {label}
+                </label>
+                <div className="flex items-center input-dark px-6 py-5 rounded-2xl shadow-inner transition-all">
+                    {currency && <span className="text-slate-500 font-black mr-2">$</span>}
+                    <input 
+                        type={type} 
+                        value={value === 0 && type === "number" ? "" : value} 
+                        onChange={(e)=>setter(e.target.value)} 
+                        className="bg-transparent text-xl font-bold w-full outline-none text-white text-center md:text-left" 
+                    />
+                </div>
+            </div>
+        );
+
+        const MiniIn = ({ label, v, s, highlight, negative }) => (
+            <div className="group space-y-2">
+                <label className="text-[10px] font-black text-slate-500 uppercase text-center block">{label}</label>
+                <div className={`flex items-center input-dark px-4 py-3 rounded-2xl shadow-inner transition-all ${negative ? 'border-rose-500/20' : ''} ${highlight ? 'bg-emerald-500/5' : ''}`}>
+                    <span className="text-slate-600 text-xs font-bold mr-2">$</span>
+                    <input 
+                        type="number" 
+                        value={v === 0 ? "" : v} 
+                        onChange={(e)=>s(parseFloat(e.target.value)||0)} 
+                        className="bg-transparent text-sm font-black w-full text-center outline-none text-white" 
+                    />
+                </div>
+            </div>
+        );
+
+        const Brecha = ({ label, ideal, actual, color="rose" }) => {
+            const safeIdeal = Number(ideal) || 1;
+            const pct = Math.min(100, (actual / safeIdeal) * 100);
+            return (
+                <div className="space-y-5 text-center md:text-left">
+                    <div className="flex justify-between text-[11px] font-black text-slate-400 uppercase tracking-[0.1em]">
+                        <span>{label}</span>
+                        <span className="text-slate-600">Ideal: {new Intl.NumberFormat('es-MX').format(Math.round(ideal))}</span>
+                    </div>
+                    <div className="h-10 bg-slate-950 rounded-full border border-white/5 p-2 shadow-inner">
+                        <div className={`h-full rounded-full transition-all duration-1000 ${color==='rose' ? 'bg-gradient-to-r from-rose-900 via-rose-600 to-rose-400 shadow-[0_0_10px_rgba(244,63,94,0.3)]' : 'bg-gradient-to-r from-emerald-800 to-emerald-500 shadow-[0_0_10px_rgba(16,185,129,0.3)]'}`} style={{width: `${pct}%`}}></div>
+                    </div>
+                    <div className="flex justify-between text-[11px] font-black uppercase">
+                        <span className="text-slate-500">Actual: {new Intl.NumberFormat('es-MX').format(Math.round(actual))}</span>
+                        <span className={actual < ideal ? 'text-rose-500 animate-pulse' : 'text-emerald-400'}>{actual < ideal ? 'DÉFICIT' : 'CUBIERTO ✓'}</span>
+                    </div>
+                </div>
+            );
+        };
+
+        const ImpactoCard = ({ label, nom, fut, c, i }) => {
+            const styles = { 
+                blue: "text-blue-400 bg-blue-500/5 border-blue-500/20", 
+                emerald: "text-emerald-400 bg-emerald-500/5 border-emerald-500/20", 
+                amber: "text-amber-400 bg-amber-500/5 border-amber-500/20", 
+                indigo: "text-indigo-400 bg-indigo-500/5 border-indigo-500/20" 
+            };
+            const fmt = (v) => new Intl.NumberFormat('es-MX', { style: 'currency', currency: 'MXN', maximumFractionDigits: 0 }).format(v || 0);
+            return (
+                <div className={`p-8 rounded-[3rem] border ${styles[c]} shadow-xl text-center space-y-6 flex flex-col items-center justify-center transition-transform hover:scale-105 duration-300`}>
+                    <div className="flex flex-col items-center gap-3">
+                        <div className="mx-auto">{i}</div>
+                        <p className="text-[10px] font-black uppercase tracking-[0.2em]">{label}</p>
+                    </div>
+                    <div className="space-y-4 w-full">
+                        <div className="text-center w-full">
+                            <p className="text-[8px] font-black uppercase text-slate-500 mb-1">Inversión</p>
+                            <p className="text-xl font-black text-white text-center">{fmt(nom)}</p>
+                        </div>
+                        <div className="pt-4 border-t border-white/5 w-full text-center">
+                            <p className="text-[9px] font-black uppercase text-slate-500 mb-1">Impacto</p>
+                            <p className="text-3xl font-black text-center">{fmt(fut)}</p>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
